@@ -173,6 +173,21 @@ void test_risk() {
   CHECK(r.check(o, 9'000'000'000) == RiskResult::Ok);
 }
 
+void test_instrument_limit() {
+  FakeTransport tr;
+  RiskEngine risk(loose());
+  Gw gw(tr, risk, 0, 1000);
+  for (size_t i = 0; i < RiskEngine::kMaxSyms; ++i) gw.add_instrument("S" + std::to_string(i), 100 * kPxScale);
+  bool threw = false;
+  try {
+    gw.add_instrument("ONE-TOO-MANY", 100 * kPxScale);
+  } catch (const std::length_error&) {
+    threw = true;
+  }
+  CHECK(threw);
+  CHECK(risk.position(0) == 0 && risk.open_buy(0) == 0 && risk.open_sell(0) == 0);  // risk state intact
+}
+
 void test_fix_encoding() {
   FixTemplate t;
   t.begin("D", "ARBENGINE", "BROKER");
@@ -387,6 +402,7 @@ void test_spsc() {
 int main() {
   test_state_machine();
   test_risk();
+  test_instrument_limit();
   test_fix_encoding();
   test_gateway();
   test_leg_manager_hedges();

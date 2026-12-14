@@ -389,6 +389,25 @@ void test_leg_manager_timeout_and_kill() {
   CHECK(q.ta.sent.size() == 2 && q.ta.last().get_char(54) == '2');
 }
 
+// Once a hedge has legged out and the unwind is in flight, the old hedge order must not
+// be "timed out" (and a cancel attempted) on every poll.
+void test_leg_manager_no_timeout_while_unwinding() {
+  HedgePolicy pol;
+  pol.hedge_timeout_ns = 1'000'000;
+  pol.max_retries = 0;
+  Pair p(pol);
+  p.lm.on_signal(Side::Buy, 100, 100 * kPxScale, 100 * kPxScale, rdtsc());
+  exec_report(p.a, p.ta.last().get_uint(11), 'F', 100);
+  exec_report(p.b, p.tb.last().get_uint(11), '8');  // hedge rejected: unwind on A
+  CHECK(p.ta.sent.size() == 2 && p.lm.busy());
+  p.lm.poll(mono_ns() + 2'000'000);
+  p.lm.poll(mono_ns() + 3'000'000);
+  CHECK(p.lm.stats().timeouts == 0);
+  CHECK(p.tb.sent.size() == 1);  // nothing more sent on B
+  exec_report(p.a, p.ta.last().get_uint(11), 'F', 100);
+  CHECK(p.lm.net_exposure() == 0 && !p.lm.busy());
+}
+
 void test_spsc() {
   SpscRing<int, 4> r;
   CHECK(r.try_push(1) && r.try_push(2) && r.try_push(3) && r.try_push(4));
@@ -426,6 +445,7 @@ int main() {
   test_leg_manager_hedges();
   test_leg_manager_leg_out_unwind();
   test_leg_manager_timeout_and_kill();
+  test_leg_manager_no_timeout_while_unwinding();
   test_spsc();
   printf("%d checks passed, %d failed\n", g_pass, g_fail);
   return g_fail ? 1 : 0;

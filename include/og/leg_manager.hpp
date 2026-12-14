@@ -76,6 +76,9 @@ class LegManager : public GatewayListener {
   void poll(uint64_t now_mono) {
     for (Hedge& h : hedges_) {
       if (!h.active || !h.b_id || h.cancel_sent) continue;
+      // After a leg-out the hedge order is already done and the hedge waits on its unwind on A:
+      // there is nothing left on B to time out.
+      if (const Order* bo = b_.find(h.b_id); !bo || bo->terminal()) continue;
       if (now_mono - h.sent_ns > pol_.hedge_timeout_ns) {
         ++st_.timeouts;
         h.cancel_sent = b_.cancel(h.b_id);

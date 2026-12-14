@@ -274,6 +274,39 @@ void test_gateway() {
   }
 }
 
+// Canceling an order the venue hasn't acked yet (a timeout on a silent venue does this).
+void test_cancel_before_ack() {
+  FakeTransport tr;
+  RiskEngine risk(loose());
+  Gw gw(tr, risk, 0, 1000);
+  const uint16_t s = gw.add_instrument("EQ1", 100 * kPxScale);
+
+  const uint64_t a = gw.send_ioc(s, Side::Buy, 100, 100 * kPxScale, rdtsc());
+  CHECK(gw.cancel(a));
+  CHECK(gw.find(a)->state == OrdState::PendingCancel);
+  CHECK(!gw.cancel(a) && tr.sent.size() == 2);  // no second cancel on the wire
+  exec_report(gw, a, '8');                      // the venue rejects the order itself
+  CHECK(gw.find(a)->state == OrdState::Rejected && risk.open_buy(s) == 0);
+
+  const uint64_t b = gw.send_ioc(s, Side::Buy, 100, 100 * kPxScale, rdtsc());
+  CHECK(gw.cancel(b));
+  FixMsg c = tr.last();
+  {  // venue: too late to cancel
+    FixTemplate t;
+    t.begin("9", "THEM", "ME");
+    t.add_static(11, (long long)c.get_uint(11));
+    t.add_static(41, (long long)b);
+    t.finish();
+    std::string raw(t.seal());
+    FixMsg m;
+    m.parse(raw);
+    gw.on_message(m);
+  }
+  exec_report(gw, b, 'F', 100);
+  CHECK(gw.find(b)->state == OrdState::Filled && risk.position(s) == 100 && risk.open_buy(s) == 0);
+  CHECK(gw.protocol_errors() == 0);
+}
+
 struct Pair {
   FakeTransport ta, tb;
   RiskEngine ra{loose()}, rb{loose()};
@@ -389,6 +422,7 @@ int main() {
   test_risk();
   test_fix_encoding();
   test_gateway();
+  test_cancel_before_ack();
   test_leg_manager_hedges();
   test_leg_manager_leg_out_unwind();
   test_leg_manager_timeout_and_kill();

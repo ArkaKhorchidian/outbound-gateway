@@ -92,7 +92,7 @@ inline bool apply(Order& o, OrdEvent ev, int64_t last_qty = 0) noexcept {
         case OrdEvent::CancelSent: o.state = S::PendingCancel; return true;
         case OrdEvent::CancelAck:
         case OrdEvent::Expired: o.state = S::Canceled; return true;
-        case OrdEvent::Ack: return o.state == S::New;  // duplicate ack is harmless
+        case OrdEvent::Ack: return true;  // duplicate ack, or the ack arriving after a fill that overtook it
         default: return false;
       }
     case S::PendingCancel:
@@ -108,6 +108,8 @@ inline bool apply(Order& o, OrdEvent ev, int64_t last_qty = 0) noexcept {
         default: return false;
       }
     case S::Filled:
+      // A fill can overtake the ack and complete the order; the ack that follows is harmless.
+      return ev == OrdEvent::Ack;
     case S::Canceled:
     case S::Rejected:
       return false;  // terminal

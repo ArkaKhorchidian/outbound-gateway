@@ -122,6 +122,34 @@ void test_state_machine() {
   CHECK(apply(e, OrdEvent::Expired) && e.state == OrdState::Canceled && e.leaves() == 0);
 }
 
+// A fill can overtake the venue's ack; the late ack must not count as a protocol error.
+void test_late_ack_after_fill() {
+  Order o;  // partial fill before the ack
+  o.qty = 10;
+  CHECK(apply(o, OrdEvent::Fill, 4) && o.state == OrdState::PartiallyFilled);
+  CHECK(apply(o, OrdEvent::Ack) && o.state == OrdState::PartiallyFilled && o.filled == 4);
+
+  Order f;  // full fill before the ack
+  f.qty = 10;
+  CHECK(apply(f, OrdEvent::Fill, 10) && f.state == OrdState::Filled);
+  CHECK(apply(f, OrdEvent::Ack) && f.state == OrdState::Filled);
+  CHECK(!apply(f, OrdEvent::Fill, 1) && !apply(f, OrdEvent::CancelSent));  // still terminal otherwise
+
+  FakeTransport tr;
+  RiskEngine risk(loose());
+  Gw gw(tr, risk, 0, 1000);
+  const uint16_t s = gw.add_instrument("EQ1", 100 * kPxScale);
+  const uint64_t a = gw.send_ioc(s, Side::Buy, 100, 100 * kPxScale, rdtsc());
+  const uint64_t b = gw.send_ioc(s, Side::Buy, 100, 100 * kPxScale, rdtsc());
+  exec_report(gw, a, 'F', 40);
+  exec_report(gw, a, '0');
+  exec_report(gw, b, 'F', 100);
+  exec_report(gw, b, '0');
+  CHECK(gw.protocol_errors() == 0);
+  CHECK(gw.find(a)->state == OrdState::PartiallyFilled && gw.find(a)->t_ack != 0);
+  CHECK(gw.find(b)->state == OrdState::Filled);
+}
+
 void test_risk() {
   RiskLimits l;
   l.max_order_qty = 1000;
@@ -453,6 +481,7 @@ void test_spsc() {
 
 int main() {
   test_state_machine();
+  test_late_ack_after_fill();
   test_risk();
   test_instrument_limit();
   test_fix_encoding();

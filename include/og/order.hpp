@@ -76,6 +76,7 @@ inline bool apply(Order& o, OrdEvent ev, int64_t last_qty = 0) noexcept {
         case OrdEvent::Ack: o.state = S::New; return true;
         case OrdEvent::Reject: o.state = S::Rejected; return true;
         case OrdEvent::Expired: o.state = S::Canceled; return true;
+        case OrdEvent::CancelSent: o.state = S::PendingCancel; return true;  // e.g. no ack before a timeout
         case OrdEvent::Fill:  // fills can overtake the ack
           if (!fill()) return false;
           o.state = o.filled == o.qty ? S::Filled : S::PartiallyFilled;
@@ -100,6 +101,7 @@ inline bool apply(Order& o, OrdEvent ev, int64_t last_qty = 0) noexcept {
         case OrdEvent::CancelAck:
         case OrdEvent::Expired: o.state = S::Canceled; return true;
         case OrdEvent::CancelReject: o.state = o.filled ? S::PartiallyFilled : S::New; return true;
+        case OrdEvent::Reject: o.state = S::Rejected; return true;  // canceled before the ack, then rejected
         case OrdEvent::Ack: return true;  // late ack while our cancel is in flight
         case OrdEvent::Fill:              // fill raced our cancel
           if (!fill()) return false;

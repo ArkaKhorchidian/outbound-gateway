@@ -10,6 +10,7 @@
 // Transport is a template parameter: FixSession in production, a recording
 // fake in the tests.
 #include <deque>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ class OrderGateway {
 
   // Builds the order templates for one instrument. Done once, at startup.
   uint16_t add_instrument(std::string_view symbol, int64_t ref_px) {
+    // The risk engine keeps flat per-instrument arrays; an index past them would write into
+    // its other state (instrument 256's reference price landed in instrument 0's position).
+    if (inst_.size() >= RiskEngine::kMaxSyms) throw std::length_error("OrderGateway: too many instruments");
     const uint16_t idx = uint16_t(inst_.size());
     Instrument& in = inst_.emplace_back();
     in.symbol = std::string(symbol);
